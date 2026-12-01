@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.91
+      - uses: dtolnay/rust-toolchain@1.120
       - name: Linux system libraries
         run: |
           sudo apt-get update
