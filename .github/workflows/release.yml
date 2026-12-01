@@ -31,7 +31,7 @@ jobs:
     outputs:
       id: ${{ steps.create.outputs.id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Tag matches the app version
         run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
       - name: Create the draft
@@ -76,7 +76,7 @@ jobs:
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Linux system libraries
         if: runner.os == 'Linux'
         run: |
