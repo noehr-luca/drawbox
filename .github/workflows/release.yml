@@ -131,7 +131,7 @@ jobs:
 
       - name: Keep the build as a workflow artifact (dry run)
         if: github.event_name != 'push'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: drawbox-${{ matrix.target }}
           path: |
