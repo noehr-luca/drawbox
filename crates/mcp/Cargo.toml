@@ -1,0 +1,20 @@
+[package]
+name = "drawing-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+repository.workspace = true
+description = "stdio MCP server over the drawing workspace"
+
+[dependencies]
+drawing-core = { workspace = true, features = ["schema"] }
+serde.workspace = true
+serde_json.workspace = true
+rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std"] }
+
+[dev-dependencies]
+rmcp = { version = "3", features = ["client", "transport-child-process"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process"] }

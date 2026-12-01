@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+target/
+dist/
+src-tauri/gen/
+
+# Copied from node_modules/@excalidraw/excalidraw by scripts/copy-assets.mjs
+public/fonts/
+
+# Logs and local tool state
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.env
+.env.*

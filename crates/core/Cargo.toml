@@ -1,0 +1,23 @@
+[package]
+name = "drawing-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+repository.workspace = true
+description = "Shared workspace, file and scene logic for the app and the MCP server"
+
+[features]
+# Derives JSON schemas for the agent-facing input types (used by the MCP server).
+schema = ["dep:schemars"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+dirs = "6"
+dunce = "1"
+trash = "5"
+fastrand = "2"
+schemars = { version = "1", optional = true }

@@ -1,0 +1,157 @@
+# Builds installers for Linux, Windows and macOS.
+#
+# - Pushing a tag like v1.2.3 builds everything and attaches it to a DRAFT
+#   GitHub release. Nothing is public until a maintainer reviews the draft
+#   and presses "Publish release".
+# - Running the workflow by hand (Actions > Release > Run workflow) builds
+#   the same installers as workflow artifacts only, without any release:
+#   a dry run of the packaging.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  create-release:
+    name: Create draft release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the app version
+        run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
+      - name: Create the draft
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          prerelease=false
+          case "$version" in *-*) prerelease=true ;; esac
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$GITHUB_REF_NAME" \
+            -f name="Drawbox $version" \
+            -f body="See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed. Installers are unsigned; see the README for how to open them on macOS and Windows." \
+            -F draft=true -F prerelease=$prerelease -F generate_release_notes=true \
+            --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: create-release
+    # Runs for tags (after the draft exists) and for manual dry runs.
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - name: Linux ARM64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: Windows x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: macOS Apple Silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Build installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.id }}
+          args: --target ${{ matrix.target }}
+
+      - name: Build and package the MCP server
+        id: mcp
+        shell: bash
+        run: |
+          cargo build --release --locked -p drawing-mcp --target "${{ matrix.target }}"
+          ref="${GITHUB_REF_NAME//\//-}"
+          name="drawbox-mcp-${ref}-${{ matrix.target }}"
+          exe=""
+          [ "$RUNNER_OS" = "Windows" ] && exe=".exe"
+          mkdir -p "$name"
+          cp "target/${{ matrix.target }}/release/drawing-mcp$exe" "$name/"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$name/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+            echo "file=$name.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar czf "$name.tar.gz" "$name"
+            echo "file=$name.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Attach the MCP server to the draft
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "${{ steps.mcp.outputs.file }}" --clobber
+
+      - name: Keep the build as a workflow artifact (dry run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawbox-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/bundle/
+            ${{ steps.mcp.outputs.file }}
+          if-no-files-found: error
+
+  checksums:
+    name: Checksums
+    needs: [create-release, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: SHA256SUMS.txt for every release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir assets && cd assets
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+          rm -f SHA256SUMS.txt
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
